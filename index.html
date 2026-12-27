@@ -14,6 +14,7 @@ input{width:100%}
 </head>
 <body>
 <canvas id="c"></canvas>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5">Version 5</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
@@ -65,6 +66,9 @@ function listen(dt){
   analyser.getFloatFrequencyData(data);
   bass = band(30,200); mid = band(200,2000); high = band(2000,9000);
   const hit = Math.max(bass - slowBass, mid - slowMid);
+  if (hit > 0.04 && now - lastForm > 0.45) { spawnForm(Math.min(1, 0.3 + hit*2.5)); lastForm = now; }
+  else if (presence > 0.15 && now - lastForm > 1.6) { spawnForm(presence*0.6); lastForm = now; }
+  colors(dt, hit > 0.35);
   if (hit > 0.08 && now - lastRing > 0.18) {
     rings.push({born:now, power:Math.min(1, 0.25 + hit*2.5)});
     lastRing = now;
@@ -108,17 +112,65 @@ function readRower(v){
 const rnd = () => Math.random()*2 - 1;
 const dots = Array.from({length:700}, () => ({x:rnd(), y:rnd()*1.6, z:rnd(), vx:0, vy:0, vz:0}));
 
+// ---------- Farbwelten: Lava, Ringe, Formen, Funken ----------
+const moods = [[228,188,305,40],[265,20,335,190],[200,45,140,320],[340,215,30,170],[170,280,55,350]];
+let mood = 0, moodSince = 0;
+const tone = moods[0].slice();
+function colors(dt, hit){
+  if (now - moodSince > 22 || (hit && now - moodSince > 10)) { mood = (mood+1) % moods.length; moodSince = now; }
+  for (let i=0;i<4;i++){
+    const d = ((moods[mood][i] - tone[i] + 540) % 360) - 180;
+    tone[i] = (tone[i] + d*Math.min(1, dt*0.6) + 360) % 360;
+  }
+}
+
+// ---------- Freestyle: jeder Ton erzeugt eine neue, einmalige Form ----------
+let forms = [], lastForm = 0;
+function spawnForm(power){
+  const n = () => 1 + Math.floor(Math.random()*4);
+  forms.push({born:now, life:4 + Math.random()*4, power,
+    f:[n(), n(), n()], g:[n()+2, n()+3, n()+2],
+    ph:Array.from({length:6}, () => Math.random()*7),
+    at:[rnd()*0.5, rnd()*0.9, rnd()*0.5],
+    size:0.3 + Math.random()*0.5 + bass*0.3,
+    open:0.4 + Math.random()*0.6, hueShift:rnd()*30});
+  if (forms.length > 6) forms.shift();
+}
+function drawForms(e, sat, peak){
+  forms = forms.filter(q => now - q.born < q.life);
+  for (const q of forms){
+    const age = now - q.born, t = age/q.life;
+    const alpha = Math.sin(Math.PI*Math.min(1, t))*(0.25 + presence*0.75);
+    const grow = q.size*(0.3 + 0.7*Math.min(1, age*1.5))*(1 + bass*0.35);
+    g.beginPath();
+    for (let i=0;i<=110;i++){
+      const u = i/110*Math.PI*2*q.open;
+      const w = (0.12 + mid*0.35 + high*0.15);
+      const axis = k => Math.sin(q.f[k]*u + q.ph[k] + age*(0.5+k*0.2)) + w*Math.sin(q.g[k]*u + q.ph[k+3] - age*1.7);
+      const pt = project(q.at[0] + axis(0)*grow, q.at[1] + axis(1)*grow, q.at[2] + axis(2)*grow);
+      i ? g.lineTo(pt.x, pt.y) : g.moveTo(pt.x, pt.y);
+    }
+    const hue = tone[2] + q.hueShift;
+    // breiter Schein plus heller Kern ergibt den Neon-Look
+    g.strokeStyle = `hsla(${hue},${sat}%,55%,${alpha*(0.04 + peak*0.04)})`;
+    g.lineWidth = 7 + q.power*7 + peak*6; g.stroke();
+    g.strokeStyle = `hsla(${hue},${sat}%,${60 + peak*8}%,${alpha*(0.4 + e*0.1)})`;
+    g.lineWidth = 1 + q.power*2.5; g.stroke();
+  }
+}
+
 // ---------- Kamerafahrt ----------
-let yaw = 0, cosY = 1, sinY = 0, cosP = 1, sinP = 0;
+let zoom = 1, yaw = 0, cosY = 1, sinY = 0, cosP = 1, sinP = 0;
 function moveCamera(dt){
-  yaw += dt*(0.12 + presence*0.25 + energy*0.2);
+  yaw += dt*(0.35 + presence*0.35 + energy*0.3);
+  zoom = 1 + 0.25*Math.sin(now*0.23);
   const pitch = 0.38 + 0.28*Math.sin(now*0.11);
   cosY = Math.cos(yaw); sinY = Math.sin(yaw); cosP = Math.cos(pitch); sinP = Math.sin(pitch);
 }
 function project(x, y, z){
   const rx = x*cosY - z*sinY, rz = x*sinY + z*cosY;
   const ry = y*cosP + rz*sinP, depth = rz*cosP - y*sinP;
-  const k = 3/(3 + depth), unit = Math.min(W,H)*0.55;
+  const k = 2.4/Math.max(0.6, 2.4 + depth), unit = Math.min(W,H)*0.55*zoom;
   return {x:W/2 + rx*k*unit, y:H/2 + ry*k*unit, k};
 }
 let rings = [], energy = 0, lastStroke = -9, last = 0, now = 0;
@@ -148,7 +200,7 @@ function drawLava(hue, sat, e){
   const ch = n => { const k = (n + hue/30) % 12; return 255*(light - c*Math.max(-1, Math.min(k-3, 9-k, 1))); };
   const red = ch(0), green = ch(8), blue = ch(4);
   // gleicht das Nachleuchten aus, damit die Formen nicht ausbrennen
-  const strength = (0.28 - e*0.16) * (0.55 + bass*0.3) * 255;
+  const strength = (0.3 - e*0.07) * (0.55 + bass*0.3) * 255;
   const px = lavaImg.data, wob = unit*(0.06 + mid*0.08);
   for (let y=0;y<lh;y++){
     for (let x=0;x<lw;x++){
@@ -177,23 +229,24 @@ function frame(ms){
   rings = rings.filter(r => now - r.born < 3);
 
   const e = energy, peak = Math.max(0,(e-0.75)/0.25), size = Math.min(W,H);
-  const hue = 225 + e*110, sat = 60 + e*40;
+  const sat = 65 + e*35;
   const since = now - lastStroke;
   const pull = since < 0.7 ? Math.sin(since/0.7*Math.PI) : 0;
 
   // Nachleuchten ergibt die Schwaden
   g.globalCompositeOperation = 'source-over';
-  g.fillStyle = 'rgba(0,0,0,' + (0.28 - e*0.16) + ')';
+  g.fillStyle = 'rgba(0,0,0,' + (0.3 - e*0.07) + ')';
   g.fillRect(0,0,W,H);
   g.globalCompositeOperation = 'lighter';
 
   moveCamera(dt);
-  drawLava(hue, sat, e);
+  drawLava(tone[0], sat, e);
+  drawForms(e, sat, peak);
 
   // Wasserringe auf einer Fläche im Raum
   for (const ring of rings){
     const age = now - ring.born;
-    const fade = Math.max(0, 1-age/3) * ring.power;
+    const fade = Math.max(0, 1-age/3) * ring.power * (0.7 - e*0.35);
     for (let k=0;k<3;k++){
       const r = (age - k*0.18)*0.7;
       if (r <= 0) continue;
@@ -205,7 +258,7 @@ function frame(ms){
         const q = project(Math.cos(a)*r*wob, mid*0.06*wave, Math.sin(a)*r*wob);
         n ? g.lineTo(q.x,q.y) : g.moveTo(q.x,q.y);
       }
-      g.strokeStyle = `hsla(${hue-30},${sat}%,65%,${fade})`;
+      g.strokeStyle = `hsla(${tone[1]},${sat}%,${62 + peak*6}%,${fade})`;
       g.lineWidth = 2 + ring.power*4;
       g.stroke();
     }
@@ -225,7 +278,7 @@ function frame(ms){
     const nx = p.x + p.vx*dt*4, ny = p.y + p.vy*dt*4, nz = p.z + p.vz*dt*4;
     const from = project(p.x, p.y, p.z), to = project(nx, ny, nz);
     p.x = wrap(nx, 1); p.y = wrap(ny, 1.6); p.z = wrap(nz, 1);
-    g.strokeStyle = `hsla(${hue + peak*(i%5)*33 + high*40},${sat}%,65%,${presence*(0.3 + high*0.7)*Math.min(1, to.k*0.8)})`;
+    g.strokeStyle = `hsla(${tone[3] + peak*(i%5)*33 + high*40},${sat}%,65%,${presence*(0.3 + high*0.7)*Math.min(1, to.k*0.8)})`;
     g.lineWidth = (1.5 + peak*2.5 + high*2)*to.k;
     g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(to.x+0.5, to.y+0.5); g.stroke();
   }
