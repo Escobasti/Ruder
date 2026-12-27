@@ -14,7 +14,7 @@ input{width:100%}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 7</div>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 8</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
@@ -175,6 +175,8 @@ function drawBody(q, age, size, alpha, sat, peak){
   g.fillStyle = `hsla(${hue},${sat}%,45%,${alpha*0.09})`; g.fill();
   g.strokeStyle = `hsla(${hue},${sat}%,${62 + peak*8}%,${alpha*0.55})`;
   g.lineWidth = 1.5 + q.power*2.5; g.stroke();
+  g.strokeStyle = `hsla(${hue},100%,55%,${alpha*0.12})`;
+  g.lineWidth = 12 + peak*5; g.stroke();
 }
 
 // Boden aus Lichtpunkten: daran sieht man die Kamerafahrt
@@ -207,7 +209,7 @@ function drawForms(e, sat, peak){
     }
     const hue = tone[2] + q.hueShift;
     // breiter Schein plus heller Kern ergibt den Neon-Look
-    g.strokeStyle = `hsla(${hue},${sat}%,55%,${alpha*(0.04 + peak*0.04)})`;
+    g.strokeStyle = `hsla(${hue},${sat}%,55%,${alpha*(0.12 + peak*0.02)})`;
     g.lineWidth = 7 + q.power*7 + peak*6; g.stroke();
     g.strokeStyle = `hsla(${hue},${sat}%,${60 + peak*8}%,${alpha*(0.4 + e*0.1)})`;
     g.lineWidth = 1 + q.power*2.5; g.stroke();
@@ -284,7 +286,7 @@ function frame(ms){
   rings = rings.filter(r => now - r.born < 3);
 
   const e = energy, peak = Math.max(0,(e-0.75)/0.25), size = Math.min(W,H);
-  const sat = 65 + e*35;
+  const sat = 100;
   const since = now - lastStroke;
   const pull = since < 0.7 ? Math.sin(since/0.7*Math.PI) : 0;
 
@@ -315,7 +317,10 @@ function frame(ms){
         n ? g.lineTo(q.x,q.y) : g.moveTo(q.x,q.y);
       }
       g.strokeStyle = `hsla(${tone[1]},${sat}%,${62 + peak*6}%,${fade})`;
-      g.lineWidth = 2 + ring.power*4;
+      g.lineWidth = 2 + ring.power*3;
+      g.stroke();
+      g.strokeStyle = `hsla(${tone[1]},100%,55%,${fade*0.18})`;
+      g.lineWidth = 12 + ring.power*8;
       g.stroke();
     }
   }
