@@ -12,26 +12,31 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #menu{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 #menu button{margin:0;padding:13px 6px}
 #setButton{background:none;border:0;color:#99a;margin:6px 0 0;padding:6px}
+#level{height:4px;border-radius:2px;background:#1a1a30;margin:4px 0;overflow:hidden}
+#levelBar{height:100%;width:0;background:linear-gradient(90deg,#19b8ff,#2dffb0)}
+#ui.mini{background:none;border:0;padding-top:0;font-size:11px;opacity:.75}
+#ui.mini #info,#ui.mini #settings,#ui.mini #menu,#ui.mini #setButton{display:none}
 button{background:#14142a;color:#fff;border:1px solid #66f;border-radius:20px;padding:10px 16px;margin:4px;font-size:15px}
 input{width:100%;margin:2px 0}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 22</div>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 23</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“</div>
   <div id="settings" hidden>
     <label>Farbstufe</label>
     <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
-    <label for="sens">Mikrofon-Empfindlichkeit</label>
-    <input id="sens" type="range" min="0" max="1" step="0.01" value="0.7">
     <div id="metro" hidden><span id="metroText"></span>
     <input id="rate" type="range" min="14" max="36" step="1" value="22" aria-label="Ruderschläge pro Minute"></div>
     <div id="breathBox"><span id="breathText">Atmen: alle 4 Schläge</span>
     <input id="breathSlider" type="range" min="0" max="10" step="1" value="5" aria-label="Atemlänge in Musikschlägen"></div>
     <button id="modeButton">Takt: Musik</button>
   </div>
+  <div id="level"><div id="levelBar"></div></div>
+  <label for="sens">Mikrofon-Empfindlichkeit</label>
+  <input id="sens" type="range" min="0" max="1" step="0.01" value="0.7">
   <div id="menu">
     <button id="planButton">Programm 15 Min</button>
     <button id="raceButton">Rennen starten</button>
@@ -67,7 +72,7 @@ $('mic').onclick = async () => {
     analyser.smoothingTimeConstant = 0.3;
     data = new Float32Array(analyser.frequencyBinCount);
     audio.createMediaStreamSource(stream).connect(analyser);
-    $('mic').textContent = 'Mikrofon läuft';
+    $('mic').textContent = 'Mikrofon läuft'; $('info').textContent = '';
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(()=>{});
   } catch (e) { $('info').textContent = 'Mikrofon-Fehler: ' + e.message; }
 };
@@ -83,7 +88,7 @@ function band(from, to){
 }
 
 // Ringe entstehen nur, wenn ein Ton plötzlich lauter wird
-let slowBass = 0, slowMid = 0, lastRing = 0, presence = 0;
+let pulse = 0, slowBass = 0, slowMid = 0, lastRing = 0, presence = 0;
 function listen(dt){
   if (!analyser) return;
   analyser.getFloatFrequencyData(data);
@@ -93,6 +98,7 @@ function listen(dt){
   else if (presence > 0.15 && now - lastForm > 3) { spawnForm(presence*0.6); lastForm = now; }
   feel(dt, hit);
   colors(dt, hit > 0.35);
+  if (hit > 0.08) pulse = Math.max(pulse, Math.min(1, 0.3 + hit*2.5));
   if (hit > 0.08 && now - lastRing > 0.5) {
     rings.push({born:now, power:Math.min(1, 0.25 + hit*2.5)});
     lastRing = now;
@@ -144,7 +150,7 @@ const dots = Array.from({length:700}, () => ({x:rnd(), y:rnd()*1.6, z:rnd(), vx:
 // ---------- Farbwelten: Lava, Ringe, Formen, Funken ----------
 const worlds = {
   chillig: [[228,188,265,165],[200,175,230,300],[250,210,150,190]],
-  groovig: [[265,45,320,185],[170,285,45,330],[210,330,95,40]],
+  groovig: [[215,170,190,160],[180,200,155,210],[235,190,215,175]],
   wild:    [[350,25,50,310],[300,0,35,55],[15,330,80,190]]
 };
 // Stimmung aus Lautstärke, Schlägen pro Sekunde und Höhenanteil schätzen
@@ -180,31 +186,52 @@ function spawnForm(power){
     ph:Array.from({length:6}, () => Math.random()*7),
     at:[rnd()*0.5, rnd()*0.9, rnd()*0.5],
     size:0.3 + Math.random()*0.5 + bass*0.3,
-    open:0.4 + Math.random()*0.6, hueShift:rnd()*30});
+    open:0.4 + Math.random()*0.6, hueShift:rnd()*14});
   if (forms.length > 6) forms.shift();
 }
-// flache Formen, die sich im Raum drehen: von vorne breit, von der Seite schmal
-function drawBody(q, age, size, alpha, sat, peak){
-  const turn = age*1.3 + q.ph[0], ct = Math.cos(turn), st = Math.sin(turn);
-  const tilt = q.ph[2], cl = Math.cos(tilt), sl = Math.sin(tilt);
-  const hue = tone[2] + q.hueShift;
+// weiche, organische Körper wie Quallen oder Blasen, die sich im Raum drehen
+function smooth(points){
+  const mid2 = (a, b) => [(a.x + b.x)/2, (a.y + b.y)/2];
   g.beginPath();
-  for (let i=0;i<=72;i++){
-    const a = i/72*Math.PI*2;
-    const r = size*(1 + (0.2 + bass*0.3)*Math.sin(q.f[0]*a + age*1.6 + q.ph[1])
-                      + (0.1 + mid*0.25)*Math.sin((q.f[1]+2)*a - age*2.1)
-                      + q.spike*0.45*Math.abs(Math.sin(9*a + age*4)));
-    const u = Math.cos(a)*r, v = Math.sin(a)*r;
-    const x = u*cl - v*sl, y = u*sl + v*cl;
-    const pt = project(q.at[0] + x*ct, q.at[1] + y, q.at[2] + x*st);
-    i ? g.lineTo(pt.x, pt.y) : g.moveTo(pt.x, pt.y);
-  }
+  g.moveTo(...mid2(points[points.length-1], points[0]));
+  points.forEach((q, n) => g.quadraticCurveTo(q.x, q.y, ...mid2(q, points[(n+1) % points.length])));
   g.closePath();
-  g.fillStyle = `hsla(${hue},${sat}%,45%,${alpha*0.09})`; g.fill();
-  g.strokeStyle = `hsla(${hue},${sat}%,${62 + peak*8}%,${alpha*0.55})`;
-  g.lineWidth = 1.5 + q.power*2.5; g.stroke();
-  g.strokeStyle = `hsla(${hue},100%,55%,${alpha*0.12})`;
-  g.lineWidth = 12 + peak*5; g.stroke();
+}
+function drawBody(q, age, size, alpha, sat, peak){
+  const turn = age*0.5 + q.ph[0], ct = Math.cos(turn), st = Math.sin(turn);
+  const hue = tone[2] + q.hueShift, points = [];
+  for (let i=0;i<40;i++){
+    const a = i/40*Math.PI*2;
+    const r = size*(1 + (0.12 + bass*0.22)*Math.sin(2*a + age*1.1 + q.ph[1])
+                      + (0.06 + mid*0.14)*Math.sin(3*a - age*1.4 + q.ph[2]));
+    const x = Math.cos(a)*r, y = Math.sin(a)*r;
+    points.push(project(q.at[0] + x*ct, q.at[1] + y + 0.08*Math.sin(age + q.ph[3]) - age*0.05, q.at[2] + x*st));
+  }
+  const center = project(q.at[0], q.at[1] - age*0.05, q.at[2]);
+  const reach = Math.max(8, ...points.map(t => Math.hypot(t.x - center.x, t.y - center.y)));
+  const soft = g.createRadialGradient(center.x, center.y, 0, center.x, center.y, reach);
+  soft.addColorStop(0, `hsla(${hue+20},${sat}%,45%,0)`);
+  soft.addColorStop(0.7, `hsla(${hue},${sat}%,50%,${alpha*0.09})`);
+  soft.addColorStop(1, `hsla(${hue-10},100%,${60 + peak*10}%,${alpha*0.3})`);
+  smooth(points);
+  g.fillStyle = soft; g.fill();
+  g.strokeStyle = `hsla(${hue},100%,70%,${alpha*0.25})`; g.lineWidth = 1.2; g.stroke();
+}
+// Strömungsbänder: breit in der Mitte, an den Enden fein, wie Tang im Wasser
+function drawRibbon(q, age, size, alpha, sat, peak){
+  const hue = tone[2] + q.hueShift, upper = [], lower = [];
+  for (let i=0;i<=30;i++){
+    const u = i/30, a = u*3 + q.ph[0];
+    const x = (u - 0.5)*size*3.4;
+    const y = Math.sin(a + age*0.9)*size*0.55 + Math.sin(a*2.1 - age*1.3 + q.ph[1])*size*(0.15 + mid*0.3);
+    const z = Math.cos(a*0.8 + age*0.5 + q.ph[2])*size*0.8;
+    const t = project(q.at[0] + x*Math.cos(q.ph[4]) , q.at[1] + y - age*0.05, q.at[2] + z + x*Math.sin(q.ph[4]));
+    const half = Math.sin(Math.PI*u)*(3 + q.power*9 + bass*12)*t.k;
+    upper.push({x:t.x, y:t.y - half}); lower.push({x:t.x, y:t.y + half});
+  }
+  smooth(upper.concat(lower.reverse()));
+  g.fillStyle = `hsla(${hue},${sat}%,${50 + peak*10}%,${alpha*0.16})`; g.fill();
+  g.strokeStyle = `hsla(${hue},100%,68%,${alpha*0.3})`; g.lineWidth = 1; g.stroke();
 }
 
 // Boden aus Lichtpunkten: daran sieht man die Kamerafahrt
@@ -226,21 +253,8 @@ function drawForms(e, sat, peak){
     const age = now - q.born, t = age/q.life;
     const alpha = Math.sin(Math.PI*Math.min(1, t))*(0.25 + presence*0.75);
     const grow = q.size*(0.3 + 0.7*Math.min(1, age*1.5))*(1 + bass*0.35);
-    if (q.solid) { drawBody(q, age, grow*0.8, alpha, sat, peak); continue; }
-    g.beginPath();
-    for (let i=0;i<=110;i++){
-      const u = i/110*Math.PI*2*q.open;
-      const w = (0.08 + mid*0.3 + high*0.15 + q.spike*0.5);
-      const axis = k => Math.sin(q.f[k]*u + q.ph[k] + age*(0.5+k*0.2)) + w*Math.sin(q.g[k]*u + q.ph[k+3] - age*1.7);
-      const pt = project(q.at[0] + axis(0)*grow, q.at[1] + axis(1)*grow, q.at[2] + axis(2)*grow);
-      i ? g.lineTo(pt.x, pt.y) : g.moveTo(pt.x, pt.y);
-    }
-    const hue = tone[2] + q.hueShift;
-    // breiter Schein plus heller Kern ergibt den Neon-Look
-    g.strokeStyle = `hsla(${hue},${sat}%,55%,${alpha*(0.12 + peak*0.02)})`;
-    g.lineWidth = 7 + q.power*7 + peak*6; g.stroke();
-    g.strokeStyle = `hsla(${hue},${sat}%,${60 + peak*8}%,${alpha*(0.4 + e*0.1)})`;
-    g.lineWidth = 1 + q.power*2.5; g.stroke();
+    if (q.solid) drawBody(q, age, grow*0.8, alpha, sat, peak);
+    else drawRibbon(q, age, grow*0.8, alpha, sat, peak);
   }
 }
 
@@ -307,13 +321,50 @@ function drawLava(hue, sat, e){
 
 // ---------- Unsichtbare Wasserwellen: man sieht nur, wie sie das Bild brechen ----------
 const wave = new Float32Array(1024);
+const causticCanvas = document.createElement('canvas'), cg = causticCanvas.getContext('2d');
+let causticImg = null, causticTime = 0, causticLast = 0;
+function underwater(c, strength){
+  const cw = 96, ch = Math.max(1, Math.round(cw*H/W));
+  if (causticCanvas.width !== cw || causticCanvas.height !== ch) {
+    causticCanvas.width = cw; causticCanvas.height = ch; causticImg = cg.createImageData(cw, ch);
+  }
+  // laute Musik lässt die Oberfläche lebhafter werden
+  causticTime += Math.min(0.05, now - causticLast)*(0.5 + bass*0.9 + mid*0.5); causticLast = now;
+  const t = causticTime, px = causticImg.data;
+  for (let y=0;y<ch;y++){
+    const depth = y/ch, light = Math.max(0, 1 - depth*1.15); // oben hell, unten tief
+    for (let x=0;x<cw;x++){
+      const i = (y*cw + x)*4;
+      const u = x*0.11 + 1.3*Math.sin(y*0.045 + t*0.7), v = y*0.085 + 1.3*Math.sin(x*0.06 - t*0.5);
+      const web = 1 - Math.abs(Math.sin(u + t*0.6) + Math.sin(v - t*0.4) + Math.sin((u + v)*0.7 + t*0.3))/3;
+      const line = web*web*web*web*web*web;
+      px[i] = 40 + line*60; px[i+1] = 150 + line*105; px[i+2] = 210 + line*45 - depth*40;
+      px[i+3] = 255*Math.min(1, (line*(0.35 + pulse*0.35 + high*0.3) + 0.07)*light*strength);
+    }
+  }
+  cg.putImageData(causticImg, 0, 0);
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  c.drawImage(causticCanvas, 0, 0, W, H);
+  for (let k=0;k<5;k++){
+    const top = W*(0.1 + k*0.2) + Math.sin(now*0.17 + k*2)*W*0.08, lean = Math.sin(now*0.11 + k)*W*0.18;
+    const fade = c.createLinearGradient(0, 0, 0, H*0.8);
+    fade.addColorStop(0, 'rgba(80,220,255,' + (0.05 + bass*0.06)*strength + ')'); fade.addColorStop(1, 'transparent');
+    c.fillStyle = fade; c.beginPath();
+    c.moveTo(top - 8, 0); c.lineTo(top + 14, 0); c.lineTo(top + lean + 60, H*0.8); c.lineTo(top + lean - 30, H*0.8); c.fill();
+  }
+  c.restore();
+}
 function drawWater(){
   // Hintergrund bewusst dezent, beim Rennen noch leiser
   const c = screenCtx;
   c.fillStyle = '#000'; c.fillRect(0,0,W,H);
-  c.globalAlpha = racing ? 0.35 : 0.7;
+  c.globalAlpha = racing ? 0.45 : 0.75;
   c.drawImage(scene, 0, 0);
   c.globalAlpha = 1;
+  // ohne Musik bleibt es schwarz
+  const awake = analyser ? presence : 0;
+  underwater(c, racing ? 0.25 + awake*0.35 : awake*0.9);
 }
 // ---------- Atmen im Tempo der Musik oder als Ruder-Taktgeber ----------
 let manual = false, stroking = 0;
@@ -359,7 +410,7 @@ $('raceButton').onclick = () => {
   if (racing) { ghost = loadGhost(); raceTime = 0; raceMeters = 0; startMeters = null; track = []; }
   else if (track.length > 60) { try { localStorage.setItem('ruderGhost', JSON.stringify(track)); } catch (e) {} }
   $('raceButton').textContent = racing ? 'Rennen beenden' : 'Rennen starten';
-  $('ui').hidden = racing;
+  $('ui').classList.toggle('mini', racing);
   milestone = 0; stageSeen = 0; marks = [];
   if (!racing) { plan = null; $('planButton').textContent = 'Programm 15 Min'; }
 };
@@ -432,7 +483,7 @@ function boat(c, x, y, color, swing, solid, base){
     const left = [], right = [];
     for (let n=0;n<=30;n++){
       const d = n/30, py = y + 24 + d*length;
-      const half = width*(5 + d*5), sway = Math.sin(d*14 - now*5 + x)*d*3;
+      const half = width*(5 + d*5)*(1 + bass*0.35 + pulse*0.2), sway = Math.sin(d*14 - now*5 + x)*d*3;
       left.push([x - half + sway, py]); right.push([x + half + sway, py]);
     }
     c.fillStyle = color; c.globalAlpha = alpha*strength; c.shadowBlur = 8;
@@ -445,12 +496,6 @@ function boat(c, x, y, color, swing, solid, base){
     if (d*220 > length) continue;
     c.globalAlpha = strength*(1 - d);
     oval(c, x, at, 1, 4, 8*(1 - d) + 2); c.fill();
-  }
-  // Spritzer, wenn die Blätter eintauchen
-  const catchAge = rowPhase % 1;
-  if (catchAge < 0.3) {
-    c.strokeStyle = color; c.lineWidth = 2; c.globalAlpha = (1 - catchAge/0.3)*strength;
-    for (const side of [-1, 1]){ oval(c, x + side*46, y - 18, 0, 5 + catchAge*60, 3 + catchAge*30); c.stroke(); }
   }
   // Rumpf
   c.fillStyle = color; c.strokeStyle = color; c.globalAlpha = 0.85*strength; c.shadowBlur = 20;
@@ -475,28 +520,28 @@ function boat(c, x, y, color, swing, solid, base){
 }
 function water(c){
   c.save();
-  for (let i=0;i<34;i++){
+  const bands = [bass, mid, high];
+  for (let i=0;i<60;i++){
+    const loud = bands[i % 3];
     const x = ((i*137) % 100)/100*W*1.6 - W*0.3 + Math.sin(now*0.4 + i)*18;
     const y = H - ((i*61) % 100)/100*H*1.25 + Math.cos(now*0.3 + i*2)*12;
-    const s = P(x, y), r = (50 + (i % 5)*14)*s.k;
-    const soft = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
-    soft.addColorStop(0, (i % 3 ? 'rgba(0,120,255,' : 'rgba(0,230,160,') + (0.13 + presence*0.07) + ')'); soft.addColorStop(1, 'transparent');
-    c.fillStyle = soft; c.fillRect(s.x - r, s.y - r, r*2, r*2);
-    // feine Neon-Glanzlichter auf dem Wasser
-    c.strokeStyle = i % 3 ? '#19b8ff' : '#2dffb0'; c.lineWidth = 1.5; c.shadowColor = c.strokeStyle; c.shadowBlur = 10;
-    c.globalAlpha = 0.12 + 0.3*Math.max(0, Math.sin(now*1.3 + i*1.7))*(0.5 + presence);
-    c.beginPath(); c.ellipse(s.x, s.y, 18*s.k, 3*s.k, 0, 0.3, Math.PI - 0.3); c.stroke();
-    c.globalAlpha = 1; c.shadowBlur = 0;
-  }
-  c.restore();
-}
-function ripples(c, x, y){
-  c.save();
-  c.strokeStyle = '#19d8ff'; c.shadowColor = '#19d8ff'; c.shadowBlur = 14; c.lineWidth = 4;
-  for (let k=0;k<3;k++){
-    const d = (rowPhase*0.5 + k/3) % 1;
-    c.globalAlpha = 0.25*(1 - d);
-    oval(c, x, y + 8, 0, 30 + d*75, 36 + d*85); c.stroke();
+    const s = P(x, y), color = i % 3 ? (i % 3 === 1 ? '#19b8ff' : '#2dffb0') : '#3d6bff';
+    if (i < 30) { // weiche Lichtflecken, sie atmen mit dem Bass
+      const r = (50 + (i % 5)*14)*s.k*(1 + bass*0.5);
+      const soft = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
+      soft.addColorStop(0, color); soft.addColorStop(1, 'transparent');
+      c.globalAlpha = 0.07 + bass*0.08 + pulse*0.07;
+      c.fillStyle = soft; c.fillRect(s.x - r, s.y - r, r*2, r*2);
+    }
+    // kleine Wellen: Länge, Höhe und Helligkeit folgen Bass, Mitten oder Höhen
+    const long = (10 + loud*30)*s.k, up = (2 + loud*9 + pulse*3)*s.k*Math.sin(now*5 + i);
+    c.strokeStyle = color; c.lineWidth = 1 + loud*1.2; c.lineCap = 'round';
+    c.shadowColor = color; c.shadowBlur = 6 + pulse*14;
+    c.globalAlpha = Math.min(1, 0.05 + loud*0.4 + pulse*0.15);
+    c.beginPath(); c.moveTo(s.x - long, s.y);
+    c.quadraticCurveTo(s.x - long/2, s.y - up, s.x, s.y);
+    c.quadraticCurveTo(s.x + long/2, s.y + up, s.x + long, s.y); c.stroke();
+    c.shadowBlur = 0;
   }
   c.restore();
 }
@@ -526,7 +571,6 @@ function drawRace(dt){
   fly(dt, W*0.55, y);
   const c = screenCtx;
   water(c);
-  ripples(c, other, gy); ripples(c, mine, y);
   c.save(); // Start- und Ziellinie, Wasserlinien für die Tiefe
   c.strokeStyle = '#fff'; c.fillStyle = '#fff'; c.shadowColor = '#fff'; c.shadowBlur = 8;
   c.font = '700 11px system-ui';
@@ -626,13 +670,13 @@ function drawPlan(dt){
   c.restore();
 }
 
-canvas.addEventListener('click', () => { $('ui').hidden = !$('ui').hidden; });
+canvas.addEventListener('click', () => { if (racing) $('ui').classList.toggle('mini'); });
 
 // ---------- Ein langer Balken für die ganze Strecke: unten Start, oben Ziel ----------
 let milestone = 0, stageSeen = 0, marks = [];
 const estimate = part => part.meters ? part.meters/3.4 : part.seconds; // Dauer in Sekunden, grob
 function course(){
-  const base = H - ($('ui').hidden ? 30 : $('ui').offsetHeight + 16);
+  const base = H - $('ui').offsetHeight - 16;
   const start = base - 36, top = Math.min(200, start - 40);
   return {base, start, top, at: share => start - share*(start - top)};
 }
@@ -677,6 +721,8 @@ function frame(ms){
   now = ms/1000;
   const dt = Math.min(0.05, now - last); last = now;
   listen(dt);
+  $('levelBar').style.width = Math.round(presence*100) + '%';
+  pulse = Math.max(0, pulse - dt*2.2);
   const target = live ? Math.max(0, Math.min(1, (spm-16)/16)) : +$('slider').value;
   energy += (target - energy) * dt * 0.35;
   rings = rings.filter(r => now - r.born < 3);
@@ -704,32 +750,7 @@ function frame(ms){
     g.globalCompositeOperation = 'lighter';
   }
   if (!racing) drawLava(tone[0], sat, e);
-  if (!racing) drawForms(e, sat, peak);
-
-  // Wasserringe auf einer Fläche im Raum
-  for (const ring of rings){
-    const age = now - ring.born;
-    const fade = Math.max(0, 1-age/3) * ring.power * (0.7 - e*0.35);
-    for (let k=0;k<1;k++){
-      const r = (age - k*0.18)*0.7;
-      if (r <= 0) continue;
-      g.beginPath();
-      for (let n=0;n<=90;n++){
-        const a = n/90*Math.PI*2;
-        const wave = Math.sin(a*7 + now*3);
-        const wob = 1;
-        const q = project(Math.cos(a)*r*wob, 0, Math.sin(a)*r*wob);
-        n ? g.lineTo(q.x,q.y) : g.moveTo(q.x,q.y);
-      }
-      const hue = racing ? 185 + Math.sin(ring.born)*35 : tone[1];
-      g.strokeStyle = `hsla(${hue},${racing ? 100 : sat}%,${62 + peak*6}%,${fade})`;
-      g.lineWidth = 2 + ring.power*3;
-      g.stroke();
-      g.strokeStyle = `hsla(${hue},100%,55%,${fade*0.18})`;
-      g.lineWidth = 12 + ring.power*8;
-      g.stroke();
-    }
-  }
+  drawForms(e, sat, peak);
 
   // Lichtpunkte mit Sog
   const visible = racing ? 0 : Math.floor(60 + e*140);
