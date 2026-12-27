@@ -441,8 +441,8 @@ function drawRace(dt){
   const gap = raceMeters - ghostMeters(raceTime);
   const move = Math.max(-1, Math.min(1, gap/60))*H*0.13;
   const c = screenCtx;
-  boat(c, W*0.3, H*0.3 + move, '#ff3df0', swing, false);
-  boat(c, W*0.7, H*0.3 - move, '#2ff7ff', swing, true);
+  boat(c, W*0.3, H*0.37 + move, '#ff3df0', swing, false);
+  boat(c, W*0.7, H*0.37 - move, '#2ff7ff', swing, true);
   c.save();
   c.textAlign = 'center'; c.font = '700 30px system-ui'; c.fillStyle = gap >= 0 ? '#2ff7ff' : '#ff3df0';
   c.shadowColor = c.fillStyle; c.shadowBlur = 14;
@@ -450,8 +450,8 @@ function drawRace(dt){
   c.font = '13px system-ui'; c.fillStyle = '#fff';
   const clock = Math.floor(raceTime/60) + ':' + String(Math.floor(raceTime%60)).padStart(2,'0');
   c.fillText(clock + ' · ' + Math.round(raceMeters) + ' m', W/2, 72);
-  c.fillText(ghost ? 'letzte Fahrt' : 'Ziel-Tempo', W*0.3, H*0.3 + move - 52);
-  c.fillText('du', W*0.7, H*0.3 - move - 52);
+  c.fillText(ghost ? 'letzte Fahrt' : 'Ziel-Tempo', W*0.3, H*0.37 + move - 52);
+  c.fillText('du', W*0.7, H*0.37 - move - 52);
   c.restore();
 }
 
@@ -547,7 +547,7 @@ function drawProgress(){
   }
   share = Math.max(0, Math.min(1, share));
   const x = W*0.7, bottom = $('ui').hidden ? H - 40 : H - $('ui').offsetHeight - 10;
-  const top = Math.min(H*0.3 + 100, bottom - 60), height = bottom - top;
+  const top = Math.min(H*0.37 + 100, bottom - 60), height = bottom - top;
   c.save();
   c.shadowColor = '#ffe14d';
   c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 1; c.strokeRect(x-9, top, 18, height);
