@@ -14,7 +14,7 @@ input{width:100%;margin:2px 0}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 14</div>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 15</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
@@ -383,25 +383,43 @@ function ghostMeters(t){
 }
 function boat(c, x, y, color, swing, solid){
   c.save();
-  c.strokeStyle = color; c.shadowColor = color; c.shadowBlur = 16; c.lineCap = 'round';
-  // langer Balken hinter dem Boot
-  const bar = c.createLinearGradient(0, y+30, 0, H);
-  bar.addColorStop(0, color); bar.addColorStop(1, 'transparent');
-  c.fillStyle = bar; c.globalAlpha = solid ? 0.8 : 0.4;
-  c.fillRect(x-5, y+30, 10, H-y);
-  c.globalAlpha = solid ? 1 : 0.6;
-  // Bootsrumpf von oben, Spitze nach vorne
-  c.lineWidth = 3;
-  c.beginPath(); c.moveTo(x, y-42);
-  c.quadraticCurveTo(x+15, y-4, x+6, y+32); c.lineTo(x-6, y+32);
-  c.quadraticCurveTo(x-15, y-4, x, y-42); c.stroke();
-  c.beginPath(); c.arc(x, y+8, 5, 0, 7); c.stroke();
-  // zwei Ruderblätter, die durchs Wasser ziehen
+  c.fillStyle = color; c.strokeStyle = color; c.shadowColor = color; c.lineCap = 'round';
+  const shade = c.createRadialGradient(x, y+10, 5, x, y+10, 75);
+  shade.addColorStop(0, 'rgba(0,0,0,.75)'); shade.addColorStop(1, 'transparent');
+  c.fillStyle = shade; c.fillRect(x-75, y-65, 150, 150);
+  // Kielwasser: Schwaden, die nach hinten breiter und durchsichtiger werden
+  for (const [width, alpha] of [[2.8, 0.18], [1.6, 0.38], [0.8, 0.8]]){
+    const left = [], right = [];
+    for (let n=0;n<=30;n++){
+      const d = n/30, py = y + 6 + d*(H - y);
+      const half = width*(5 + d*16), sway = Math.sin(d*14 - now*5 + x)*d*9;
+      left.push([x - half + sway + Math.sin(d*31 - now*7)*d*6, py]);
+      right.push([x + half + sway + Math.sin(d*27 - now*6 + 2)*d*6, py]);
+    }
+    const fade = c.createLinearGradient(0, y, 0, H);
+    fade.addColorStop(0, color); fade.addColorStop(1, 'transparent');
+    c.fillStyle = fade; c.globalAlpha = alpha*(solid ? 1 : 0.6);
+    c.beginPath(); c.moveTo(x, y-6);
+    for (const q of left) c.lineTo(q[0], q[1]);
+    for (const q of right.reverse()) c.lineTo(q[0], q[1]);
+    c.closePath(); c.fill();
+  }
+  // Silhouette wächst aus der Bahn heraus: Bug, Körper, Kopf, Ruder
+  c.fillStyle = color; c.globalAlpha = solid ? 1 : 0.65; c.shadowBlur = 18;
+  c.beginPath(); c.moveTo(x, y-48);
+  c.bezierCurveTo(x+8, y-28, x+12, y-6, x+6, y+30);
+  c.lineTo(x-6, y+30);
+  c.bezierCurveTo(x-12, y-6, x-8, y-28, x, y-48); c.fill();
+  const lean = swing*5;
+  c.fillStyle = '#fff';
+  c.beginPath(); c.ellipse(x, y+8+lean, 14, 7, 0, 0, 7); c.fill();
+  c.beginPath(); c.arc(x, y-3+lean, 6.5, 0, 7); c.fill();
+  c.fillStyle = color;
   for (const side of [-1, 1]){
-    const ex = x + side*36, ey = y + 8 + swing*22;
-    c.beginPath(); c.moveTo(x + side*7, y+8); c.lineTo(ex, ey); c.stroke();
-    c.lineWidth = 8; c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex + side*9, ey + swing*5); c.stroke();
+    const ex = x + side*40, ey = y + 4 + swing*22;
     c.lineWidth = 3;
+    c.beginPath(); c.moveTo(x + side*12, y+6+lean); c.lineTo(ex, ey); c.stroke();
+    c.beginPath(); c.ellipse(ex + side*7, ey + swing*3, 10, 4, side*swing*0.5, 0, 7); c.fill();
   }
   c.restore();
 }
