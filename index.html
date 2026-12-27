@@ -14,7 +14,7 @@ input{width:100%;margin:2px 0}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 17</div>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 18</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
@@ -376,7 +376,7 @@ $('raceButton').onclick = () => {
   else if (track.length > 60) { try { localStorage.setItem('ruderGhost', JSON.stringify(track)); } catch (e) {} }
   $('raceButton').textContent = racing ? 'Rennen beenden' : 'Rennen starten';
   $('ui').hidden = racing;
-  milestone = 0;
+  milestone = 0; stageSeen = 0; marks = [];
   if (!racing) { plan = null; $('planButton').textContent = 'Programm 15 Min'; }
 };
 function ghostMeters(t){
@@ -441,8 +441,8 @@ function drawRace(dt){
   const gap = raceMeters - ghostMeters(raceTime);
   const move = Math.max(-1, Math.min(1, gap/60))*H*0.13;
   const c = screenCtx;
-  boat(c, W*0.3, H*0.37 + move, '#ff3df0', swing, false);
-  boat(c, W*0.7, H*0.37 - move, '#2ff7ff', swing, true);
+  boat(c, W*0.26, H*0.37 + move, '#ff3df0', swing, false);
+  boat(c, W*0.6, H*0.37 - move, '#2ff7ff', swing, true);
   c.save();
   c.textAlign = 'center'; c.font = '700 30px system-ui'; c.fillStyle = gap >= 0 ? '#2ff7ff' : '#ff3df0';
   c.shadowColor = c.fillStyle; c.shadowBlur = 14;
@@ -450,8 +450,8 @@ function drawRace(dt){
   c.font = '13px system-ui'; c.fillStyle = '#fff';
   const clock = Math.floor(raceTime/60) + ':' + String(Math.floor(raceTime%60)).padStart(2,'0');
   c.fillText(clock + ' · ' + Math.round(raceMeters) + ' m', W/2, 72);
-  c.fillText(ghost ? 'letzte Fahrt' : 'Ziel-Tempo', W*0.3, H*0.37 + move - 52);
-  c.fillText('du', W*0.7, H*0.37 - move - 52);
+  c.fillText(ghost ? 'letzte Fahrt' : 'Ziel-Tempo', W*0.26, H*0.37 + move - 52);
+  c.fillText('du', W*0.6, H*0.37 - move - 52);
   c.restore();
 }
 
@@ -530,43 +530,48 @@ function drawPlan(dt){
 
 canvas.addEventListener('click', () => { $('ui').hidden = !$('ui').hidden; });
 
-// ---------- Etappen-Balken in der eigenen Bahn ----------
-let milestone = 0;
+// ---------- Ein langer Balken für die ganze Strecke: unten Start, oben Ziel ----------
+let milestone = 0, stageSeen = 0, marks = [];
+const estimate = part => part.meters ? part.meters/3.4 : part.seconds; // Dauer in Sekunden, grob
+function courseShare(){
+  if (!plan) return Math.min(1, raceTime/900);
+  const total = plan.reduce((sum, q) => sum + estimate(q), 0);
+  let done = 0;
+  for (let n=0;n<step;n++) done += estimate(plan[n]);
+  const part = plan[step];
+  if (part) done += estimate(part)*Math.min(1, part.meters ? (raceMeters - stepStart)/part.meters : stepTime/part.seconds);
+  return Math.min(1, done/total);
+}
+function addMark(share, text){ marks.push({share, text, born:now}); }
 function drawProgress(){
   if (!racing) return;
+  const share = courseShare();
+  // Zwischenziele: jede 1000 Meter und jeder geschaffte Programmabschnitt
+  const reached = Math.floor(raceMeters/1000);
+  if (reached > milestone) { milestone = reached; addMark(share, (reached*1000).toLocaleString('de-DE') + ' m'); beep(); }
+  if (plan && step > stageSeen) { addMark(share, plan[step-1].meters ? plan[step-1].meters + ' m ✓' : 'Abschnitt ' + step + ' ✓'); stageSeen = step; }
   const c = screenCtx;
-  const part = plan && plan[step];
-  // ohne Programm zählt jede Etappe 500 Meter
-  let share, goal, label;
-  if (part && part.meters) { goal = part.meters; share = (raceMeters - stepStart)/goal; label = v => Math.round(v*goal) + ' m'; }
-  else if (part) { share = stepTime/part.seconds; label = v => clockText(v*part.seconds); }
-  else {
-    const reached = Math.floor(raceMeters/500);
-    if (reached > milestone) { milestone = reached; cheer = reached*500 + ' m geschafft!'; cheerUntil = now + 4; beep(); }
-    share = (raceMeters % 500)/500; label = v => Math.round(reached*500 + v*500) + ' m';
-  }
-  share = Math.max(0, Math.min(1, share));
-  const x = W*0.7, bottom = $('ui').hidden ? H - 40 : H - $('ui').offsetHeight - 10;
-  const top = Math.min(H*0.37 + 100, bottom - 60), height = bottom - top;
+  const x = W - 16, top = 34, bottom = H - ($('ui').hidden ? 24 : $('ui').offsetHeight + 12), height = bottom - top;
+  const y = bottom - share*height;
   c.save();
-  c.shadowColor = '#ffe14d';
-  c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 1; c.strokeRect(x-9, top, 18, height);
-  // der Balken steigt, in Blöcken
-  c.fillStyle = '#ffe14d'; c.shadowBlur = 14;
-  for (let n=0;n<20;n++){
-    if (n/20 >= share) break;
-    c.fillRect(x-7, bottom - (n+1)*height/20 + 1, 14, height/20 - 2);
-  }
-  c.font = '12px system-ui'; c.textAlign = 'left'; c.fillStyle = '#fff'; c.shadowBlur = 4;
-  for (const v of [0.25, 0.5, 0.75, 1]) c.fillText(label(v), x + 16, bottom - v*height + 4);
-  // Etappen des Programms: eine Marke pro Abschnitt, geschaffte leuchten
-  if (plan){
-    const h = height/plan.length;
-    c.shadowBlur = 10;
-    for (let n=0;n<plan.length;n++){
-      c.fillStyle = n < step ? '#ffe14d' : n === step ? '#fff' : 'rgba(255,255,255,.2)';
-      c.fillRect(14, bottom - (n+1)*h + 2, 10, h - 4);
-    }
+  c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(x-4, top, 8, height);
+  const glow = c.createLinearGradient(0, bottom, 0, top);
+  glow.addColorStop(0, '#ff8a00'); glow.addColorStop(1, '#ffe14d');
+  c.shadowColor = '#ffe14d'; c.shadowBlur = 14;
+  c.fillStyle = glow; c.fillRect(x-4, y, 8, bottom - y);
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 6 + 1.5*Math.sin(now*5), 0, 7); c.fill();
+  c.textAlign = 'right'; c.font = '700 11px system-ui';
+  c.fillText('ZIEL', x+6, top-6); c.fillText('START', x+6, bottom+14);
+  // erreichte Marken blitzen auf und bleiben stehen
+  let lowest = bottom + 20;
+  for (const m of marks){
+    const age = now - m.born, flash = Math.max(0, 1 - age/1.8);
+    const my = Math.min(bottom - m.share*height, lowest - 17); lowest = my;
+    c.shadowColor = '#2ff7ff'; c.shadowBlur = 10 + flash*30;
+    c.fillStyle = flash > 0 && Math.sin(age*22) > 0 ? '#fff' : '#2ff7ff';
+    c.fillRect(x-14, my-1, 18, 3);
+    c.font = `800 ${Math.round(13 + flash*13)}px ui-monospace, monospace`;
+    c.fillText(m.text, x-19, my+5);
   }
   c.restore();
 }
