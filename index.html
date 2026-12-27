@@ -87,6 +87,47 @@ const dots = Array.from({length:700}, () => ({x:Math.random(), y:Math.random(), 
 let rings = [], energy = 0, lastStroke = -9, nextStroke = 0, last = 0, now = 0;
 function stroke(){ lastStroke = now; rings.push({born:now, power:0.4 + bass*0.6}); }
 
+// ---------- Lava: Formen, die verschmelzen und sich trennen ----------
+const lavaCanvas = document.createElement('canvas'), lg = lavaCanvas.getContext('2d');
+let lavaImg;
+function drawLava(hue, sat, e){
+  const lw = 90, lh = Math.max(1, Math.round(lw*H/W));
+  if (lavaCanvas.width !== lw || lavaCanvas.height !== lh) {
+    lavaCanvas.width = lw; lavaCanvas.height = lh; lavaImg = lg.createImageData(lw, lh);
+  }
+  const unit = Math.min(lw, lh), blobs = [];
+  for (let i=0;i<8;i++){
+    blobs.push({
+      x: lw*(0.5 + 0.36*Math.sin(now*(0.13+i*0.019)+i*2.1)),
+      y: lh*(0.5 + 0.42*Math.sin(now*(0.10+i*0.015)+i*1.3)),
+      r: unit*(0.09 + 0.025*(i%3))*(1 + bass*0.7 + 0.25*Math.sin(now*0.7+i*1.7))
+    });
+  }
+  // Grundfarbe aus dem Farbton berechnen
+  const light = 0.40 + e*0.12, c = sat/100*Math.min(light, 1-light);
+  const ch = n => { const k = (n + hue/30) % 12; return 255*(light - c*Math.max(-1, Math.min(k-3, 9-k, 1))); };
+  const red = ch(0), green = ch(8), blue = ch(4);
+  // gleicht das Nachleuchten aus, damit die Formen nicht ausbrennen
+  const strength = (0.28 - e*0.16) * (0.55 + bass*0.3) * 255;
+  const px = lavaImg.data, wob = unit*(0.06 + mid*0.08);
+  for (let y=0;y<lh;y++){
+    for (let x=0;x<lw;x++){
+      // Koordinaten verbiegen: so werden aus Kreisen wabbelige Formen
+      const wx = x + wob*Math.sin(y*0.13 + now*0.9) + wob*0.5*Math.sin((x+y)*0.21 - now*1.3);
+      const wy = y + wob*Math.cos(x*0.15 - now*0.7) + wob*0.5*Math.sin((x-y)*0.18 + now*1.1);
+      let f = 0;
+      for (const q of blobs){ const dx = wx-q.x, dy = wy-q.y; f += q.r*q.r/(dx*dx + dy*dy + 1); }
+      const inside = Math.max(0, Math.min(1, (f-0.85)*3));
+      const rim = Math.max(0, 1 - Math.abs(f-1.1)*2.5);
+      const i = (y*lw + x)*4;
+      px[i] = red; px[i+1] = green; px[i+2] = blue;
+      px[i+3] = strength*Math.min(1, inside*0.75 + rim*0.6);
+    }
+  }
+  lg.putImageData(lavaImg, 0, 0);
+  g.drawImage(lavaCanvas, 0, 0, W, H);
+}
+
 function frame(ms){
   now = ms/1000;
   const dt = Math.min(0.05, now - last); last = now;
@@ -110,18 +151,7 @@ function frame(ms){
   g.fillRect(0,0,W,H);
   g.globalCompositeOperation = 'lighter';
 
-  // Lavalampe
-  for (let i=0;i<7;i++){
-    const x = W*(0.5 + 0.38*Math.sin(now*(0.11+i*0.017)+i*2.1));
-    const y = H*(0.5 + 0.42*Math.sin(now*(0.08+i*0.013)+i*1.3));
-    const r = size*(0.14 + 0.03*(i%3))*(1 + bass*0.9);
-    const grad = g.createRadialGradient(x,y,0,x,y,r);
-    grad.addColorStop(0, `hsla(${hue+i*6},${sat}%,45%,${0.05 + e*0.05 + bass*0.05})`);
-    grad.addColorStop(0.7, `hsla(${hue+i*6},${sat}%,35%,${0.03 + e*0.02})`);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(x,y,r,0,7); g.fill();
-  }
+  drawLava(hue, sat, e);
 
   // Wasserringe
   for (const ring of rings){
