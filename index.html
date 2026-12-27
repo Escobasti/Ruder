@@ -14,7 +14,7 @@ input{width:100%;margin:2px 0}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 15</div>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 16</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
@@ -26,6 +26,7 @@ input{width:100%;margin:2px 0}
   <div id="breathBox"><span id="breathText">Atmen: alle 4 Schläge</span>
   <input id="breathSlider" type="range" min="0" max="10" step="1" value="5" aria-label="Atemlänge in Musikschlägen"></div>
   <button id="raceButton">Rennen starten</button>
+  <button id="planButton">Programm 15 Min</button>
   <button id="mic">Mikrofon an</button>
   <button id="ble">Rudergerät verbinden</button>
 </div>
@@ -374,6 +375,7 @@ $('raceButton').onclick = () => {
   if (racing) { ghost = loadGhost(); raceTime = 0; raceMeters = 0; startMeters = null; track = []; }
   else if (track.length > 60) { try { localStorage.setItem('ruderGhost', JSON.stringify(track)); } catch (e) {} }
   $('raceButton').textContent = racing ? 'Rennen beenden' : 'Rennen starten';
+  if (!racing) { plan = null; $('planButton').textContent = 'Programm 15 Min'; }
 };
 function ghostMeters(t){
   if (!ghost || !ghost.length) return t*3.3; // ohne alte Fahrt: festes Ziel-Tempo
@@ -385,7 +387,7 @@ function boat(c, x, y, color, swing, solid){
   c.save();
   c.fillStyle = color; c.strokeStyle = color; c.shadowColor = color; c.lineCap = 'round';
   const shade = c.createRadialGradient(x, y+10, 5, x, y+10, 75);
-  shade.addColorStop(0, 'rgba(0,0,0,.75)'); shade.addColorStop(1, 'transparent');
+  shade.addColorStop(0, 'rgba(0,0,0,.6)'); shade.addColorStop(1, 'transparent');
   c.fillStyle = shade; c.fillRect(x-75, y-65, 150, 150);
   // Kielwasser: Schwaden, die nach hinten breiter und durchsichtiger werden
   for (const [width, alpha] of [[2.8, 0.18], [1.6, 0.38], [0.8, 0.8]]){
@@ -398,14 +400,14 @@ function boat(c, x, y, color, swing, solid){
     }
     const fade = c.createLinearGradient(0, y, 0, H);
     fade.addColorStop(0, color); fade.addColorStop(1, 'transparent');
-    c.fillStyle = fade; c.globalAlpha = alpha*(solid ? 1 : 0.6);
+    c.fillStyle = fade; c.globalAlpha = 0.85*alpha*(solid ? 1 : 0.6);
     c.beginPath(); c.moveTo(x, y-6);
     for (const q of left) c.lineTo(q[0], q[1]);
     for (const q of right.reverse()) c.lineTo(q[0], q[1]);
     c.closePath(); c.fill();
   }
   // Silhouette wächst aus der Bahn heraus: Bug, Körper, Kopf, Ruder
-  c.fillStyle = color; c.globalAlpha = solid ? 1 : 0.65; c.shadowBlur = 18;
+  c.fillStyle = color; c.globalAlpha = solid ? 0.85 : 0.55; c.shadowBlur = 22;
   c.beginPath(); c.moveTo(x, y-48);
   c.bezierCurveTo(x+8, y-28, x+12, y-6, x+6, y+30);
   c.lineTo(x-6, y+30);
@@ -448,6 +450,79 @@ function drawRace(dt){
   c.fillText(clock + ' · ' + Math.round(raceMeters) + ' m', W/2, 72);
   c.fillText(ghost ? 'letzte Fahrt' : 'Ziel-Tempo', W*0.3, H*0.3 + move - 52);
   c.fillText('du', W*0.7, H*0.3 - move - 52);
+  c.restore();
+}
+
+// ---------- 15-Minuten-Programm mit zufälligen Abschnitten ----------
+let plan = null, step = 0, stepTime = 0, stepStart = 0, cheer = '', cheerUntil = 0, beeper;
+function makePlan(){
+  const easy = {name:'locker einrudern', seconds:120}, out = {name:'locker ausrudern', seconds:120};
+  const pool = [
+    {blocks:[{name:'500 m auf Zeit', meters:500}], seconds:150},
+    {blocks:[{name:'500 m auf Zeit', meters:500}, {name:'500 m noch mal', meters:500}], seconds:300},
+    {blocks:[{name:'1000 m am Stück', meters:1000}], seconds:300},
+    {blocks:[{name:'100 m Sprint', meters:100}], seconds:30},
+    {blocks:[{name:'2 Minuten locker', seconds:120}], seconds:120},
+  ];
+  const middle = [];
+  let left = 900 - 240;
+  while (left >= 30){
+    const fits = pool.filter(q => q.seconds <= left && !middle.includes(q.blocks[0]));
+    if (!fits.length) break;
+    const pick = fits[Math.floor(Math.random()*fits.length)];
+    middle.push(...pick.blocks); left -= pick.seconds;
+  }
+  return [easy, ...middle, out];
+}
+function beep(){
+  if (!beeper) return;
+  [660, 880, 1320].forEach((hz,i) => {
+    const o = beeper.createOscillator(), v = beeper.createGain(), t = beeper.currentTime + i*0.12;
+    o.frequency.value = hz; v.gain.setValueAtTime(0.25, t); v.gain.exponentialRampToValueAtTime(0.001, t+0.25);
+    o.connect(v); v.connect(beeper.destination); o.start(t); o.stop(t+0.3);
+  });
+}
+$('planButton').onclick = () => {
+  if (plan) { $('raceButton').click(); return; }
+  beeper = beeper || new (window.AudioContext || window.webkitAudioContext)();
+  beeper.resume();
+  if (racing) $('raceButton').click();
+  $('raceButton').click();
+  plan = makePlan(); step = 0; stepTime = 0; stepStart = 0; cheer = '';
+  $('planButton').textContent = 'Programm beenden';
+};
+const clockText = s => Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0');
+function drawPlan(dt){
+  const c = screenCtx;
+  c.save(); c.textAlign = 'center'; c.shadowColor = '#ffe14d';
+  if (plan){
+    const part = plan[step];
+    stepTime += dt;
+    const done = raceMeters - stepStart;
+    const rest = part.meters ? 'noch ' + Math.max(0, Math.ceil(part.meters - done)) + ' m · ' + clockText(stepTime)
+                             : 'noch ' + clockText(Math.max(0, part.seconds - stepTime));
+    c.fillStyle = '#ffe14d'; c.shadowBlur = 10;
+    c.font = '700 17px system-ui'; c.fillText((step+1) + '/' + plan.length + ' · ' + part.name, W/2, 98);
+    c.font = '15px system-ui'; c.fillText(rest, W/2, 118);
+    if (part.meters ? done >= part.meters : stepTime >= part.seconds){
+      cheer = 'Geschafft!';
+      if (part.meters){
+        // Bestzeit je Distanz merken, nur mit echten Metern vom Gerät
+        if (live && deviceMeters !== null) try {
+          const key = 'ruderBest' + part.meters, best = +localStorage.getItem(key);
+          if (!best || stepTime < best) { localStorage.setItem(key, stepTime); cheer = 'Neue Bestzeit!'; }
+        } catch (e) {}
+        cheer += ' ' + clockText(stepTime);
+      }
+      cheerUntil = now + 4; beep();
+      step++; stepTime = 0; stepStart = raceMeters;
+      if (step >= plan.length) { cheer = 'Programm geschafft!'; $('raceButton').click(); }
+    }
+  }
+  if (cheer && now < cheerUntil){
+    c.fillStyle = '#ffe14d'; c.shadowBlur = 30; c.font = '800 30px system-ui';
+    c.fillText(cheer, W/2, H*0.46);
+  }
   c.restore();
 }
 
@@ -529,6 +604,7 @@ function frame(ms){
   }
   drawWater();
   drawRace(dt);
+  drawPlan(dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
