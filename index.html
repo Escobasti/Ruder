@@ -14,7 +14,7 @@ input{width:100%}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 8</div>
+<div style="position:fixed;top:env(safe-area-inset-top);right:8px;font-size:12px;opacity:.5"><span id="vibe"></span> Version 10</div>
 <div id="ui">
   <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
@@ -25,9 +25,10 @@ input{width:100%}
 </div>
 <script>
 const $ = id => document.getElementById(id);
-const canvas = $('c'), g = canvas.getContext('2d');
+const canvas = $('c'), screenCtx = canvas.getContext('2d');
+const scene = document.createElement('canvas'), g = scene.getContext('2d');
 let W = 0, H = 0;
-function resize(){ W = canvas.width = innerWidth; H = canvas.height = innerHeight; }
+function resize(){ W = canvas.width = scene.width = innerWidth; H = canvas.height = scene.height = innerHeight; }
 addEventListener('resize', resize); resize();
 
 // ---------- Musik ----------
@@ -277,6 +278,47 @@ function drawLava(hue, sat, e){
   g.drawImage(lavaCanvas, 0, 0, W, H);
 }
 
+// ---------- Unsichtbare Wasserwellen: man sieht nur, wie sie das Bild brechen ----------
+const wave = new Float32Array(1024);
+function drawWater(){
+  const c = screenCtx;
+  c.drawImage(scene, 0, 0);
+  if (!analyser || presence < 0.03) return;
+  analyser.getFloatTimeDomainData(wave);
+  let max = 0.01;
+  for (const v of wave) max = Math.max(max, Math.abs(v));
+  // Wellenform zieht schräg durchs Bild und dreht sich langsam
+  const turn = Math.sin(now*0.3)*0.5, step = 5;
+  for (let y=0;y<H;y+=step){
+    const at = Math.floor(y/H*990);
+    let v = 0;
+    for (let k=0;k<24;k++) v += wave[at+k];
+    const shift = presence*(v/24/max*16 + Math.sin(y*0.04 - now*5 + turn*6)*(3 + bass*9));
+    c.drawImage(scene, 0, y, W, step, shift, y, W, step);
+  }
+  // Ringwellen auf der Wasserfläche wirken wie Linsen
+  for (const ring of rings){
+    const age = now - ring.born;
+    const r = age*0.85, strength = Math.max(0, 1 - age/3)*ring.power;
+    if (r < 0.08 || strength <= 0) continue;
+    const mid0 = project(0, 0, 0);
+    c.save();
+    c.beginPath();
+    for (const radius of [r + 0.12, r - 0.06]){
+      for (let n=0;n<=48;n++){
+        const a = n/48*Math.PI*2;
+        const q = project(Math.cos(a)*radius, 0, Math.sin(a)*radius);
+        n ? c.lineTo(q.x,q.y) : c.moveTo(q.x,q.y);
+      }
+      c.closePath();
+    }
+    c.clip('evenodd');
+    const z = 1 + 0.14*strength;
+    c.translate(mid0.x, mid0.y); c.scale(z, z); c.translate(-mid0.x, -mid0.y);
+    c.drawImage(scene, 0, 0);
+    c.restore();
+  }
+}
 function frame(ms){
   now = ms/1000;
   const dt = Math.min(0.05, now - last); last = now;
@@ -286,7 +328,7 @@ function frame(ms){
   rings = rings.filter(r => now - r.born < 3);
 
   const e = energy, peak = Math.max(0,(e-0.75)/0.25), size = Math.min(W,H);
-  const sat = 100;
+  const sat = 60 + Math.min(1, drive*1.6)*40;
   const since = now - lastStroke;
   const pull = since < 0.7 ? Math.sin(since/0.7*Math.PI) : 0;
 
@@ -343,6 +385,7 @@ function frame(ms){
     g.lineWidth = (1.5 + peak*2.5 + high*2)*to.k;
     g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(to.x+0.5, to.y+0.5); g.stroke();
   }
+  drawWater();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
