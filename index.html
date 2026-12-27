@@ -15,8 +15,10 @@ input{width:100%}
 <body>
 <canvas id="c"></canvas>
 <div id="ui">
-  <div id="info">Test ohne Gerät: Tempo mit dem Regler</div>
+  <div id="info">Tippe „Mikrofon an“. Oberer Regler: Farbstufe</div>
   <input id="slider" type="range" min="0" max="1" step="0.01" value="0.2" aria-label="Test-Tempo">
+  <label for="sens">Mikrofon-Empfindlichkeit</label>
+  <input id="sens" type="range" min="0" max="1" step="0.01" value="0.7">
   <button id="mic">Mikrofon an</button>
   <button id="ble">Rudergerät verbinden</button>
 </div>
@@ -38,8 +40,8 @@ $('mic').onclick = async () => {
       echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
     analyser = audio.createAnalyser();
     analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.7;
-    data = new Uint8Array(analyser.frequencyBinCount);
+    analyser.smoothingTimeConstant = 0.3;
+    data = new Float32Array(analyser.frequencyBinCount);
     audio.createMediaStreamSource(stream).connect(analyser);
     $('mic').textContent = 'Mikrofon läuft';
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(()=>{});
@@ -48,9 +50,29 @@ $('mic').onclick = async () => {
 function band(from, to){
   const step = audio.sampleRate / analyser.fftSize;
   const a = Math.floor(from/step), b = Math.ceil(to/step);
-  let s = 0;
-  for (let i=a;i<b;i++) s += data[i];
-  return s / (b-a) / 255;
+  let sum = 0;
+  for (let i=a;i<b;i++) sum += Math.pow(10, data[i]/10);
+  const db = 10*Math.log10(sum/(b-a) + 1e-20);
+  // alles unterhalb der Schwelle zählt als Stille
+  const gate = -50 - (+$('sens').value)*45;
+  return Math.max(0, Math.min(1, (db - gate)/35));
+}
+
+// Ringe entstehen nur, wenn ein Ton plötzlich lauter wird
+let slowBass = 0, slowMid = 0, lastRing = 0, presence = 0;
+function listen(dt){
+  if (!analyser) return;
+  analyser.getFloatFrequencyData(data);
+  bass = band(30,200); mid = band(200,2000); high = band(2000,9000);
+  const hit = Math.max(bass - slowBass, mid - slowMid);
+  if (hit > 0.08 && now - lastRing > 0.18) {
+    rings.push({born:now, power:Math.min(1, 0.25 + hit*2.5)});
+    lastRing = now;
+  }
+  slowBass += (bass - slowBass)*Math.min(1, dt*8);
+  slowMid += (mid - slowMid)*Math.min(1, dt*8);
+  const loud = Math.min(1, Math.max(bass, mid, high)*1.6);
+  presence += (loud - presence)*Math.min(1, dt*(loud > presence ? 25 : 2.5));
 }
 
 // ---------- Rudergerät (Bluetooth-Standard FTMS) ----------
@@ -84,8 +106,8 @@ function readRower(v){
 
 // ---------- Bild ----------
 const dots = Array.from({length:700}, () => ({x:Math.random(), y:Math.random(), vx:0, vy:0}));
-let rings = [], energy = 0, lastStroke = -9, nextStroke = 0, last = 0, now = 0;
-function stroke(){ lastStroke = now; rings.push({born:now, power:0.4 + bass*0.6}); }
+let rings = [], energy = 0, lastStroke = -9, last = 0, now = 0;
+function stroke(){ lastStroke = now; }
 
 // ---------- Lava: Formen, die verschmelzen und sich trennen ----------
 const lavaCanvas = document.createElement('canvas'), lg = lavaCanvas.getContext('2d');
@@ -121,7 +143,7 @@ function drawLava(hue, sat, e){
       const rim = Math.max(0, 1 - Math.abs(f-1.1)*2.5);
       const i = (y*lw + x)*4;
       px[i] = red; px[i+1] = green; px[i+2] = blue;
-      px[i+3] = strength*Math.min(1, inside*0.75 + rim*0.6);
+      px[i+3] = presence*strength*Math.min(1, inside*0.75 + rim*0.6);
     }
   }
   lg.putImageData(lavaImg, 0, 0);
@@ -131,13 +153,9 @@ function drawLava(hue, sat, e){
 function frame(ms){
   now = ms/1000;
   const dt = Math.min(0.05, now - last); last = now;
-  if (analyser) {
-    analyser.getByteFrequencyData(data);
-    bass = band(30,200); mid = band(200,2000); high = band(2000,9000);
-  }
+  listen(dt);
   const target = live ? Math.max(0, Math.min(1, (spm-16)/16)) : +$('slider').value;
   energy += (target - energy) * dt * 0.35;
-  if (!live && now >= nextStroke) { stroke(); nextStroke = now + 60/(16 + target*18); }
   rings = rings.filter(r => now - r.born < 3);
 
   const e = energy, peak = Math.max(0,(e-0.75)/0.25), size = Math.min(W,H);
@@ -186,7 +204,7 @@ function frame(ms){
     p.y = (p.y + p.vy*dt*4 + 1) % 1;
     const nx = p.x*W, ny = p.y*H;
     if (Math.abs(nx-ox) > W/2 || Math.abs(ny-oy) > H/2) continue;
-    g.strokeStyle = `hsla(${hue + peak*(i%5)*33 + high*40},${sat}%,65%,${0.3 + high*0.7})`;
+    g.strokeStyle = `hsla(${hue + peak*(i%5)*33 + high*40},${sat}%,65%,${presence*(0.3 + high*0.7)})`;
     g.lineWidth = 1.5 + peak*2.5 + high*2;
     g.lineCap = 'round';
     g.beginPath(); g.moveTo(ox,oy); g.lineTo(nx+0.5,ny+0.5); g.stroke();
